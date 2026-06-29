@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>My Day — Planner MVP</title>
+<style>
+  :root{
+    --bg:#0f1117; --panel:#171a23; --line:#262b38; --ink:#e7ebf3;
+    --muted:#8a93a6; --accent:#6c8cff; --accent2:#34d3a6; --danger:#ff6b6b;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--ink);
+    min-height:100vh;padding:24px;display:flex;flex-direction:column;align-items:center;
+  }
+  header{width:100%;max-width:760px;margin-bottom:18px}
+  h1{font-size:24px;font-weight:700;letter-spacing:-.3px}
+  .sub{color:var(--muted);font-size:14px;margin-top:2px}
+  .card{
+    width:100%;max-width:760px;background:var(--panel);border:1px solid var(--line);
+    border-radius:14px;padding:16px;margin-bottom:18px;
+  }
+  form{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+  .field{display:flex;flex-direction:column;gap:4px}
+  .field label{font-size:12px;color:var(--muted)}
+  input{
+    background:#0f1320;border:1px solid var(--line);color:var(--ink);
+    border-radius:9px;padding:10px 12px;font-size:14px;outline:none;
+  }
+  input:focus{border-color:var(--accent)}
+  #task{flex:1;min-width:180px}
+  button{
+    background:var(--accent);color:#fff;border:none;border-radius:9px;
+    padding:11px 18px;font-size:14px;font-weight:600;cursor:pointer;transition:.15s;
+  }
+  button:hover{filter:brightness(1.1)}
+  /* timeline */
+  .timeline{width:100%;max-width:760px}
+  .hour{display:flex;align-items:stretch;border-top:1px solid var(--line);min-height:46px}
+  .hour:last-child{border-bottom:1px solid var(--line)}
+  .hlabel{width:64px;flex-shrink:0;color:var(--muted);font-size:12px;padding:6px 8px;text-align:right;border-right:1px solid var(--line)}
+  .hslot{flex:1;padding:5px 8px;display:flex;flex-direction:column;gap:5px;justify-content:center}
+  .now-line{height:2px;background:var(--accent2);position:relative}
+  .block{
+    background:linear-gradient(90deg,rgba(108,140,255,.18),rgba(52,211,166,.12));
+    border-left:3px solid var(--accent);border-radius:8px;padding:7px 10px;
+    display:flex;justify-content:space-between;align-items:center;gap:8px;
+  }
+  .block .t{font-size:12px;color:var(--accent2);font-variant-numeric:tabular-nums;margin-right:8px}
+  .block .label{font-size:14px;flex:1}
+  .block .del{background:none;color:var(--muted);padding:2px 6px;font-size:16px;line-height:1;border-radius:6px}
+  .block .del:hover{color:var(--danger);background:rgba(255,107,107,.1)}
+  .empty{color:var(--muted);font-size:13px;text-align:center;padding:24px}
+  footer{color:var(--muted);font-size:12px;margin-top:16px;max-width:760px;text-align:center}
+</style>
+</head>
+<body>
+  <header>
+    <h1>🗓️ My Day</h1>
+    <div class="sub" id="today"></div>
+  </header>
+
+  <div class="card">
+    <form id="addForm">
+      <div class="field" style="flex:1">
+        <label for="task">What are you doing?</label>
+        <input id="task" placeholder="e.g. Work Block 1 — planner build" autocomplete="off" required />
+      </div>
+      <div class="field">
+        <label for="time">When</label>
+        <input id="time" type="time" required />
+      </div>
+      <button type="submit">+ Add block</button>
+    </form>
+  </div>
+
+  <div class="timeline card" id="timeline"></div>
+
+  <footer>
+    MVP v0.1 — type a task + time, it lands on your day and is saved in this browser.<br/>
+    Next: calendar sync · fun design · brain-dump → auto-build the week.
+  </footer>
+
+<script>
+  const START_HOUR = 6, END_HOUR = 23;           // show 6am–11pm
+  const KEY = 'planner.blocks.v1';
+  const $ = s => document.querySelector(s);
+
+  const load = () => JSON.parse(localStorage.getItem(KEY) || '[]');
+  const save = b => localStorage.setItem(KEY, JSON.stringify(b));
+
+  function fmt(t){                                 // "14:30" -> "2:30 PM"
+    const [h,m] = t.split(':').map(Number);
+    const ap = h < 12 ? 'AM' : 'PM';
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${h12}:${String(m).padStart(2,'0')} ${ap}`;
+  }
+  function hourLabel(h){
+    const ap = h < 12 ? 'AM' : 'PM';
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${h12} ${ap}`;
+  }
+
+  function render(){
+    const blocks = load().sort((a,b)=>a.time.localeCompare(b.time));
+    const tl = $('#timeline');
+    tl.innerHTML = '';
+    if(blocks.length === 0){
+      tl.innerHTML = '<div class="empty">Nothing yet. Add your first block above ↑</div>';
+    }
+    const now = new Date();
+    for(let h = START_HOUR; h <= END_HOUR; h++){
+      const row = document.createElement('div'); row.className = 'hour';
+      const lab = document.createElement('div'); lab.className = 'hlabel'; lab.textContent = hourLabel(h);
+      const slot = document.createElement('div'); slot.className = 'hslot';
+      blocks.filter(b => Number(b.time.split(':')[0]) === h).forEach(b => {
+        const el = document.createElement('div'); el.className = 'block';
+        el.innerHTML = `<span class="t">${fmt(b.time)}</span><span class="label"></span><button class="del" title="delete">×</button>`;
+        el.querySelector('.label').textContent = b.task;
+        el.querySelector('.del').onclick = () => { save(load().filter(x => x.id !== b.id)); render(); };
+        slot.appendChild(el);
+      });
+      row.appendChild(lab); row.appendChild(slot); tl.appendChild(row);
+    }
+  }
+
+  $('#addForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const task = $('#task').value.trim();
+    const time = $('#time').value;
+    if(!task || !time) return;
+    const blocks = load();
+    blocks.push({ id: Date.now(), task, time });
+    save(blocks);
+    $('#task').value = ''; $('#time').value = '';
+    $('#task').focus();
+    render();
+  });
+
+  $('#today').textContent = new Date().toLocaleDateString(undefined,
+    { weekday:'long', year:'numeric', month:'long', day:'numeric' });
+  render();
+</script>
+</body>
+</html>
